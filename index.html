@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#10251c">
   <title>Jungle Temple — The Lost Relics</title>
   <style>
@@ -81,6 +81,7 @@
       overflow: hidden;
       background: #183229;
       aspect-ratio: 16 / 9;
+      touch-action: none;
     }
 
     canvas {
@@ -217,10 +218,38 @@
     .bottombar strong { color: #e1c979; font-weight: 700; }
 
     @media (pointer: coarse), (max-width: 720px) {
-      body { padding: 0; }
-      .game-shell { width: 100%; min-height: 100vh; border: 0; border-radius: 0; display: flex; flex-direction: column; justify-content: center; }
+      body {
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+        padding: 0;
+      }
+      .game-shell {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        border: 0;
+        border-radius: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
       .topbar { padding: 13px 16px; }
       .top-note { font-size: 10px; }
+      .stage {
+        flex: 0 1 auto;
+        width: min(100%, calc((100vh - 112px) * 16 / 9));
+        width: min(100%, calc((100vh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+        width: min(100%, calc((100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+        max-height: calc(100vh - 112px);
+        max-height: calc(100vh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        margin-inline: auto;
+      }
       .touch-controls { display: flex; }
       .bottombar { padding: 11px 15px; }
     }
@@ -230,6 +259,21 @@
       .subtitle { font-size: 13px; }
       .touch-button { width: 47px; height: 47px; }
       .bottombar { font-size: 9px; }
+    }
+
+    @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+      .topbar { padding: 6px 12px; }
+      .brand-mark { width: 28px; height: 28px; }
+      .stage {
+        width: min(100%, calc((100vh - 80px) * 16 / 9));
+        width: min(100%, calc((100vh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+        width: min(100%, calc((100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+        max-height: calc(100vh - 80px);
+        max-height: calc(100vh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      }
+      .touch-controls { bottom: 8px; }
+      .bottombar { padding: 5px 12px; }
     }
   </style>
 </head>
@@ -321,6 +365,7 @@
 
       const keys = new Set();
       const touch = { left: false, right: false, jump: false };
+      const activePointers = { left: new Set(), right: new Set(), jump: new Set() };
       let levelIndex = 0;
       let player;
       let cameraX = 0;
@@ -349,6 +394,7 @@
         state = "playing";
         screen.hidden = true;
         keys.clear();
+        clearTouchInput();
         lastTime = performance.now();
         cancelAnimationFrame(animationFrame);
         animationFrame = requestAnimationFrame(loop);
@@ -398,26 +444,41 @@
 
       window.addEventListener("keydown", event => setKey(event, true));
       window.addEventListener("keyup", event => setKey(event, false));
-      window.addEventListener("blur", () => {
+      function clearTouchInput() {
+        Object.keys(activePointers).forEach(name => {
+          activePointers[name].clear();
+          touch[name] = false;
+        });
+      }
+
+      function clearInput() {
         keys.clear();
-        touch.left = touch.right = touch.jump = false;
+        clearTouchInput();
+      }
+
+      window.addEventListener("blur", clearInput);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) clearInput();
       });
 
       document.querySelectorAll("[data-control]").forEach(button => {
         const name = button.dataset.control;
         const press = event => {
           event.preventDefault();
-          touch[name] = true;
+          button.setPointerCapture(event.pointerId);
+          activePointers[name].add(event.pointerId);
+          touch[name] = activePointers[name].size > 0;
           if (name === "jump") player && (player.jumpQueued = true);
         };
         const release = event => {
           event.preventDefault();
-          touch[name] = false;
+          activePointers[name].delete(event.pointerId);
+          touch[name] = activePointers[name].size > 0;
         };
         button.addEventListener("pointerdown", press);
         button.addEventListener("pointerup", release);
         button.addEventListener("pointercancel", release);
-        button.addEventListener("pointerleave", release);
+        button.addEventListener("lostpointercapture", release);
       });
 
       function overlaps(a, b) {
@@ -444,7 +505,7 @@
 
         const left = keys.has("a") || keys.has("arrowleft") || touch.left;
         const right = keys.has("d") || keys.has("arrowright") || touch.right;
-        const jump = keys.has("w") || keys.has("arrowup") || keys.has(" ");
+        const jump = keys.has("w") || keys.has("arrowup") || keys.has(" ") || touch.jump;
         if (left !== right) {
           player.vx = left ? -4.15 : 4.15;
           player.facing = left ? -1 : 1;
